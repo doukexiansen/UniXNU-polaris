@@ -102,7 +102,7 @@ def dma_pool_chosen(*, size):
 
 def build(*, cpu_count=1, dram_size=DRAM_SIZE_6, owned_memory_size=0x40000000,
           seed=None, include_ufs=False, ipad_identity=False, trust_cache=False,
-          root_match_volume_uuid=None, dma_pool_size=None):
+          root_match_volume_uuid=None, dma_pool_size=None, ramdisk=False):
     if cpu_count not in range(1, 9):
         raise ValueError('cpu count must be 1..8')
     if dram_size not in (DRAM_SIZE_6, DRAM_SIZE_8):
@@ -147,6 +147,16 @@ def build(*, cpu_count=1, dram_size=DRAM_SIZE_6, owned_memory_size=0x40000000,
             '<dict><key>IOProviderClass</key><string>IOMedia</string>'
             '<key>IOPropertyMatch</key><dict><key>UUID</key><string>' + volume +
             '</string></dict></dict>\0').encode())]
+    # RAMDisk placeholder: DarwinBoot fills addr/size at handoff when the
+    # entry supplies an initrd (see DarwinBoot.c RamdiskOffset handling).
+    # The placeholder and the initrd file must ship together: a declared
+    # slot without a ramdisk makes DarwinBoot refuse the boot (EFI_UNSUPPORTED),
+    # and vice versa.
+    memory_map = []
+    if ramdisk:
+        memory_map.append(('RAMDisk', bytes(16)))
+    if trust_cache:
+        memory_map.append(('TrustCache', bytes(16)))
     return node('device-tree', [
         ('model', b'iPad7,1\0' if ipad_identity else b'polaris-platform-bringup\0'),
         *([('target-type', b'J120\0')] if ipad_identity else []),
@@ -162,7 +172,7 @@ def build(*, cpu_count=1, dram_size=DRAM_SIZE_6, owned_memory_size=0x40000000,
             ('crypto-hash-method', b'sha2-384\0'),
             *empty_nvram_proxy(),
             *root_matching,
-        ], [node('memory-map', [('TrustCache', bytes(16))] if trust_cache else []),
+        ], [node('memory-map', memory_map),
             node('manifest-properties')]),
         node('cpus', [('#address-cells', u32(1)), ('#size-cells', u32(0))], cpus),
         node('psci', [('compatible', b'arm,psci-1.0\0'), ('method', b'smc\0')]),
@@ -198,6 +208,9 @@ def main():
                         help='optional low-address DMA pool request in bytes '
                              '(4 KiB multiple, 64 KiB..4 MiB); DarwinBoot reserves it '
                              'below 4 GiB or refuses to boot')
+    parser.add_argument('--ramdisk', action='store_true',
+                        help='reserve the RAMDisk memory-map slot; requires an initrd '
+                             'file on the entry (DarwinBoot refuses one without the other)')
     args = parser.parse_args()
     try:
         regs = [int(value, 0) for value in args.cpu_regs.split(',')]
@@ -207,7 +220,7 @@ def main():
                      owned_memory_size=args.owned_memory_size, include_ufs=args.include_ufs,
                      ipad_identity=args.ipad_identity, trust_cache=args.trust_cache,
                      root_match_volume_uuid=args.root_match_volume_uuid,
-                     dma_pool_size=args.dma_pool_size)
+                     dma_pool_size=args.dma_pool_size, ramdisk=args.ramdisk)
     except ValueError as error:
         parser.error(str(error))
     args.output.parent.mkdir(parents=True, exist_ok=True)

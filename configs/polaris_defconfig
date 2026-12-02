@@ -21,3 +21,8 @@ CONFIG_XNU_NATIVE_UFS=y
 # constant (0x3c0fc000) is unmapped bus-error territory on SDM845 and killed
 # PE_create_console on the phone (QEMU tolerates the read, hardware does not).
 CONFIG_XNU_DT_PANIC_REGION=y
+
+# Mockfs executable-root for the ramdisk (md0) root stage. The fixture archive
+# (build-mockfs-fixture.py) is already in board.toml [kernel] archives; the
+# root comes from rd=md0 plus the entry initrd/PackedRAMDisk handoff.
+CONFIG_XNU_SOURCE_MOCKFS=y

@@ -91,11 +91,13 @@ def main():
 
     adt_tool = load_module('polaris_adt', ROOT / 'scripts/make-polaris-adt.py')
     prefix = load_module('cpu_prefix', ROOT / 'scripts/check-cpu-prefix.py')
+    initrd_mib = int(payload.get('initrd_mib', 0))
     adt = adt_tool.build(cpu_count=args.cpus,
                          dram_size=adt_tool.DRAM_SIZE_6 if args.ram == 6 else adt_tool.DRAM_SIZE_8,
                          owned_memory_size=args.owned_memory_size,
                          include_ufs=args.include_ufs,
-                         dma_pool_size=args.dma_pool_size)
+                         dma_pool_size=args.dma_pool_size,
+                         ramdisk=initrd_mib > 0)
     try:
         prefix.validate(adt, ' '.join(kernel_args))
     except ValueError as error:
@@ -126,6 +128,14 @@ def main():
         sp.run([sys.executable, str(ROOT / 'scripts/seal-source-crypto-kernel.py'),
                 out / 'EFI/UniXNU/Payloads/kernel.macho'], check=True)
     (out / 'EFI/UniXNU/Payloads/kernel.macho.adt').write_bytes(adt)
+    initrd_line = ''
+    if initrd_mib > 0:
+        # Scratch md0 backing store for the mockfs ramdisk root stage. The
+        # content is irrelevant to mockfs (it accepts any device); the file
+        # only has to exist so DarwinBoot hands a RAMDisk to the kernel.
+        scratch = out / 'EFI/UniXNU/Payloads/scratch-data.img'
+        scratch.write_bytes(bytes(initrd_mib * 1024 * 1024))
+        initrd_line = f'initrd = "Payloads/{scratch.name}"\n'
     (out / 'EFI/UniXNU/unixnu.toml').write_text(
         'version = 1\n'
         '[boot]\n'
@@ -139,7 +149,8 @@ def main():
         f'title = "{payload["title"]}"\n'
         'type = "xnu"\n'
         'path = "Payloads/kernel.macho"\n'
-        f'args = "{" ".join(kernel_args)}"\n', encoding='utf-8')
+        f'args = "{" ".join(kernel_args)}"\n'
+        + initrd_line, encoding='utf-8')
     (out / 'esp.json').write_text(json.dumps({
         'kernel_sha256': report['kernel_sha256'],
         'kernel_bytes': len(data), 'cpus': args.cpus, 'ram_gib': args.ram,

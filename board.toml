@@ -51,10 +51,14 @@ panic_screen = false
 # interrupts, load firmware, create DMA, or emit HID/network/camera events.
 # Keep the real hardware backends separately gated until a phone run proves
 # their transport and recovery paths.
-kernel_args = ["-v", "serial=0", "debug=0x14e", "kt_fixed_zones=120", "cpus=1", "armcpu-self-ipi=1",
+kernel_args = ["-v", "serial=0", "debug=0x14e", "kt_fixed_zones=120", "cpus=1", "armcpu-self-ipi=1", "rd=md0",
   "polaris-board-probe=1", "polaris-hw-probe=1", "polaris-pmic-input=1",
   "polaris-runtime=1", "polaris-rmi4-touch=1", "polaris-transport-probe=1", "polaris-peripheral-probe=1", "polaris-nfc-probe=1", "polaris-camera-probe=1", "polaris-a630-probe=1",
   "polaris-display-probe=1"]
+# Scratch md0 (1 MiB) handed over as a RAMDisk; mockfs (defconfig
+# CONFIG_XNU_SOURCE_MOCKFS + the fixture archive above) mounts it as root.
+# Remove initrd_mib and rd=md0 together or DarwinBoot refuses the boot.
+initrd_mib = 1
 
 [payload.adt]
 tool = "scripts/make-polaris-adt.py"
