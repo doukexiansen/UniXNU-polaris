@@ -92,10 +92,16 @@ def main():
     adt_tool = load_module('polaris_adt', ROOT / 'scripts/make-polaris-adt.py')
     prefix = load_module('cpu_prefix', ROOT / 'scripts/check-cpu-prefix.py')
     initrd_mib = int(payload.get('initrd_mib', 0))
+    # Storage stage: the board file owns the UFS node and the root volume
+    # identity; the command line can only add the node, never drop it.
+    adt_config = payload.get('adt', {})
+    include_ufs = bool(args.include_ufs or adt_config.get('include_ufs', False))
+    root_uuid = adt_config.get('root_match_volume_uuid')
     adt = adt_tool.build(cpu_count=args.cpus,
                          dram_size=adt_tool.DRAM_SIZE_6 if args.ram == 6 else adt_tool.DRAM_SIZE_8,
                          owned_memory_size=args.owned_memory_size,
-                         include_ufs=args.include_ufs,
+                         include_ufs=include_ufs,
+                         root_match_volume_uuid=root_uuid,
                          dma_pool_size=args.dma_pool_size,
                          ramdisk=initrd_mib > 0)
     try:
@@ -155,7 +161,8 @@ def main():
         'kernel_sha256': report['kernel_sha256'],
         'kernel_bytes': len(data), 'cpus': args.cpus, 'ram_gib': args.ram,
         'owned_memory_size': args.owned_memory_size,
-        'include_ufs': args.include_ufs,
+        'include_ufs': include_ufs,
+        'root_match_volume_uuid': root_uuid,
         'dma_pool_size': args.dma_pool_size,
         'kernel_args': kernel_args, 'cpu_prefix_checked': True,
         'sources': report.get('sources', {}),

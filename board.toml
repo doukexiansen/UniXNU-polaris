@@ -52,6 +52,10 @@ panic_screen = true
 # Keep the real hardware backends separately gated until a phone run proves
 # their transport and recovery paths.
 kernel_args = ["-v", "serial=0", "debug=0x14e", "kt_fixed_zones=120", "cpus=1", "armcpu-self-ipi=1", "rd=md0",
+  # Storage stage milestone 1 (docs/porting/ufs.md#completion-criteria,
+  # "Host access"): read the controller registers and clock/link state only.
+  # CONFIG_XNU_NATIVE_UFS keeps every controller access behind this argument.
+  "native-ufs-probe=1",
   "polaris-board-probe=1", "polaris-hw-probe=1", "polaris-pmic-input=1",
   "polaris-runtime=1", "polaris-rmi4-touch=1", "polaris-transport-probe=1", "polaris-peripheral-probe=1", "polaris-nfc-probe=1", "polaris-camera-probe=1", "polaris-a630-probe=1",
   "polaris-display-probe=1"]
@@ -65,6 +69,11 @@ tool = "scripts/make-polaris-adt.py"
 owned_memory_size = "0x40000000"
 cpu_regs = "0"
 psci_method = "smc"
+# Storage stage (docs/porting/ufs.md#configuration): the ADT must describe
+# ufshc@1d84000 or the ShengUfs personality cannot be discovered, and the
+# root-matching property must name the APFS volume we intend to mount.
+include_ufs = true
+root_match_volume_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2"
 
 [port]
 stage = "platform"
