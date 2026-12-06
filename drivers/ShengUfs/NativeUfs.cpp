@@ -1035,8 +1035,16 @@ bool NativeUfs::start (IOService *provider)
 #endif
   }
   // Hardware work runs once, from the root-device personality.
-  if (!probe || !OSDynamicCast (IOPlatformExpertDevice, provider)) {
+  if (!probe) {
     return false;
+  }
+  if (!OSDynamicCast (IOPlatformExpertDevice, provider)) {
+    // A probe was explicitly requested but this personality is not the platform
+    // root device, so the probe branches below cannot run. Report the provider
+    // instead of returning silently: a storage probe that produces no output is
+    // indistinguishable from a probe that succeeded.
+    panic ("NATIVE_UFS probe=%u declined: provider %s is not IOPlatformExpertDevice",
+           probe, provider->getMetaClass ()->getClassName ());
   }
   if (probe == 2) {
     inspect ();
