@@ -45,7 +45,7 @@ title = "polaris: UniXNU platform bring-up"
 # Default describes the 6 GiB variant upper bank, safe on both installed sizes;
 # the 8 GiB value 0xfcc00000 is selected with an explicit board override.
 dram_size = "0x7cc00000"
-panic_screen = false
+panic_screen = true
 # The services below are read-only resource/protocol probes.  They publish
 # board facts during a temporary boot but do not map device registers, claim
 # interrupts, load firmware, create DMA, or emit HID/network/camera events.
