@@ -396,6 +396,7 @@ jobs:
             --esp out/polaris-esp \
             --esp-image esp.img \
             --kernel out/kernel.macho \
+            --esp-kernel out/polaris-esp/EFI/UniXNU/Payloads/kernel.macho \
             --firmware out/firmware \
             --driver-bundle out/host/polaris-driver-bundle \
             --out out/polaris-one-click

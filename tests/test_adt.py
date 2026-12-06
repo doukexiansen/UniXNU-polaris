@@ -113,8 +113,12 @@ class AdtTests(unittest.TestCase):
                          b'qcom,sdm845-ufshc\0qcom,ufshc\0')
         self.assertEqual(struct.unpack('<2Q', storage['/arm-io/ufshc@1d84000']['reg']),
                          (0x01d84000 - polaris.ARMIO_BASE, 0x2500))
-        self.assertEqual(struct.unpack('<3I', storage['/arm-io/ufshc@1d84000']['interrupts']),
-                         (0, 265, 0))
+        # SPI 265 comes from the stock DTB, but this ADT has no phandle-bearing
+        # interrupt parent, and an interrupts property without one wedges
+        # IODTMapInterruptsSharing during IODeviceTreeAlloc (observed on the
+        # device: the boot thread never left the device-tree walk). ShengUfs
+        # polls the controller, so the probe path does not need the property.
+        self.assertNotIn('interrupts', storage['/arm-io/ufshc@1d84000'])
 
     def test_cpu_prefix_keeps_silver_gold_boundary_at_core_four(self):
         tree = self.tree(cpu_count=8)

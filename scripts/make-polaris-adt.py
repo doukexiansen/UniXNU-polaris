@@ -134,11 +134,16 @@ def build(*, cpu_count=1, dram_size=DRAM_SIZE_6, owned_memory_size=0x40000000,
         # Stock Polaris DTB: ufshc@1d84000, SPI 265. The driver remains
         # default-off at runtime; this node only makes its personality
         # discoverable in an explicitly requested storage-probe payload.
+        # The interrupts property is deliberately absent: this ADT has no
+        # phandle-bearing interrupt parent, and a node carrying interrupts
+        # without one wedges IODTMapInterruptsSharing inside
+        # IODeviceTreeAlloc before the kernel reaches any driver. ShengUfs
+        # polls the controller (hostScsi with a timeout), so the probe path
+        # does not need the routing; record SPI 265 as a board fact instead.
         arm_io_children.append(node('ufshc@1d84000', [
             ('compatible', b'qcom,sdm845-ufshc\0qcom,ufshc\0'),
             ('status', b'ok\0'),
             ('reg', u64(0x01D84000 - ARMIO_BASE, 0x2500)),
-            ('interrupts', u32(0) + u32(265) + u32(0)),
         ]))
     root_matching = []
     if root_match_volume_uuid is not None:
