@@ -275,6 +275,13 @@ def main() -> int:
         esp_args.extend(["--probe", args.probe])
     run("make-ios-esp.py", esp_args)
 
+    # With --probe the ESP holds a patched kernel copy while args.kernel stays
+    # byte-identical to its build report. Record both roles instead of letting
+    # the package checker assume they are the same file.
+    esp_report = json.loads(esp_image.with_suffix('.json').read_text(encoding='utf-8'))
+    installed_kernel = esp_tree / 'EFI/UniXNU/Payloads/kernel.macho'
+    esp_kernel_hash = esp_report['kernel_sha256']
+
     darwin_root = out / "darwin-root.img"
     run("make-userdata-linux.py", ["--os", str(os_image), "--system-os", str(system_os_image),
                                     "--partition", "darwin", "--out", str(darwin_root)])
@@ -289,8 +296,10 @@ def main() -> int:
         "hardware_tested": False,
         "temporary_boot_tested": False,
         "inputs": {
-            "kernel": {"path": "esp/EFI/UniXNU/Payloads/kernel.macho", "bytes": args.kernel.stat().st_size,
-                       "sha256": digest(args.kernel)},
+            "kernel": {"path": "esp/EFI/UniXNU/Payloads/kernel.macho", "bytes": installed_kernel.stat().st_size,
+                       "sha256": esp_kernel_hash},
+            "source_kernel": {"bytes": args.kernel.stat().st_size,
+                              "sha256": digest(args.kernel)},
             "adt": {"path": "esp/EFI/UniXNU/Payloads/kernel.macho.adt", "bytes": args.adt.stat().st_size,
                     "sha256": digest(args.adt)},
             "esp_image": {"path": esp_image.name, "bytes": esp_image.stat().st_size,
@@ -341,7 +350,8 @@ def main() -> int:
             shutil.rmtree(package)
         package_args = ["--esp", str(esp_tree), "--esp-image", str(esp_image),
                         "--kernel", str(args.kernel), "--darwin-root",
-                        str(darwin_root), "--userdata", str(esp_image), "--out", str(package)]
+                        str(darwin_root), "--userdata", str(esp_image), "--out", str(package),
+                        "--esp-kernel", str(package / "esp/EFI/UniXNU/Payloads/kernel.macho")]
         if args.firmware:
             package_args.extend(["--firmware", str(args.firmware.resolve())])
         if args.driver_bundle:

@@ -233,6 +233,8 @@ class IOSStageScriptTests(unittest.TestCase):
             (inputs['firmware'] / 'boot-polaris.img').write_bytes(b'firmware')
             output, package = root / 'stage', root / 'package'
             calls = []
+            import hashlib
+            patched = b'patched-' + inputs['kernel'].read_bytes()
 
             def assemble(script, args):
                 calls.append((script, args))
@@ -243,16 +245,20 @@ class IOSStageScriptTests(unittest.TestCase):
                         Path(args[args.index('--esp-image') + 1]), inputs['kernel'], destination,
                         firmware=Path(args[args.index('--firmware') + 1]),
                         userdata=Path(args[args.index('--userdata') + 1]),
-                        darwin_root=Path(args[args.index('--darwin-root') + 1]))
+                        darwin_root=Path(args[args.index('--darwin-root') + 1]),
+                        esp_kernel=Path(args[args.index('--esp-kernel') + 1]))
                 else:
                     destination.write_bytes(script.encode())
                 if script == 'make-ios-esp.py':
                     payloads = Path(args[args.index('--tree') + 1]) / 'EFI/UniXNU/Payloads'
                     payloads.mkdir(parents=True)
-                    for name, source in (('kernel.macho', inputs['kernel']),
-                                         ('kernel.macho.adt', inputs['adt']),
+                    for name, source in (('kernel.macho.adt', inputs['adt']),
                                          ('kernel.macho.trustcache', output / 'trust.bundle')):
                         (payloads / name).write_bytes(source.read_bytes())
+                    (payloads / 'kernel.macho').write_bytes(patched)
+                    destination.with_suffix('.json').write_text(json.dumps({
+                        'kernel_sha256': hashlib.sha256(patched).hexdigest(),
+                    }), encoding='utf-8')
 
             argv = ['build-ios-stage.py', '--out', str(output), '--package', str(package)]
             for name, path in inputs.items():
@@ -262,6 +268,10 @@ class IOSStageScriptTests(unittest.TestCase):
             manifest = json.loads((package / 'manifest.json').read_text())
             self.assertEqual(manifest['inputs']['userdata']['path'], 'esp.img')
             self.assertEqual(manifest['inputs']['darwin_root']['path'], 'darwin-root.img')
+            self.assertEqual(manifest['inputs']['esp_kernel']['path'],
+                             'esp/EFI/UniXNU/Payloads/kernel.macho')
+            self.assertEqual(manifest['inputs']['esp_kernel']['sha256'],
+                             hashlib.sha256(patched).hexdigest())
             self.assertEqual((package / 'firmware/boot-polaris.img').read_bytes(), b'firmware')
             self.assertFalse(manifest['flashable'])
             for base in (output, package):

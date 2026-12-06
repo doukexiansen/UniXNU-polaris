@@ -59,6 +59,30 @@ class PolarisPackageBuilderTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'ESP kernel does not match'):
                 CHECK.verify_manifest(output)
 
+    def test_probe_patched_esp_kernel_is_a_separate_verified_role(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            esp = root / "esp"
+            payload = esp / "EFI/UniXNU/Payloads"
+            payload.mkdir(parents=True)
+            kernel = root / "kernel.macho"
+            kernel.write_bytes(b"original")
+            (payload / "kernel.macho").write_bytes(b"patched")
+            esp_image = root / "esp.img"
+            esp_image.write_bytes(b"fat")
+            output = root / "package"
+            installed = output / "esp/EFI/UniXNU/Payloads/kernel.macho"
+            manifest = MODULE.build_package(esp, esp_image, kernel, output,
+                                             esp_kernel=installed)
+            self.assertEqual(manifest["inputs"]["kernel"]["sha256"], MODULE.sha256(kernel))
+            self.assertEqual(manifest["inputs"]["esp_kernel"]["sha256"],
+                             MODULE.sha256(payload / "kernel.macho"))
+            CHECK.verify_manifest(output)
+            CHECK.verify_sums(output)
+            installed.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "esp_kernel"):
+                CHECK.verify_manifest(output)
+
     def test_darwin_root_requires_a_real_darwin_partition(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

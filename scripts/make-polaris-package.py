@@ -262,7 +262,8 @@ def build_package(esp: Path, esp_image: Path, kernel: Path, output: Path,
                   userdata: Path | None = None,
                   darwin_root: Path | None = None,
                   device_validation: Path | None = None,
-                  driver_bundle: Path | None = None) -> dict[str, Any]:
+                  driver_bundle: Path | None = None,
+                  esp_kernel: Path | None = None) -> dict[str, Any]:
     esp = esp.resolve()
     esp_image = esp_image.resolve()
     kernel = kernel.resolve()
@@ -287,6 +288,10 @@ def build_package(esp: Path, esp_image: Path, kernel: Path, output: Path,
         userdata = esp_image
     device_validation = device_validation.resolve() if device_validation else None
     driver_bundle = driver_bundle.resolve() if driver_bundle else None
+    # The iOS stage may ship a probe-patched kernel inside the ESP while the
+    # package root kernel stays byte-identical to its build report. Record both
+    # roles explicitly so the checker never has to assume they are one file.
+    esp_kernel = esp_kernel.resolve() if esp_kernel else None
 
     blockers: list[str] = []
     if not kfacts["report_valid"]:
@@ -404,6 +409,7 @@ def build_package(esp: Path, esp_image: Path, kernel: Path, output: Path,
             "esp": file_fact(output / "esp", package_root=output),
             "esp_image": file_fact(output / "esp.img", package_root=output),
             "kernel": file_fact(output / "kernel.macho", package_root=output),
+            "esp_kernel": file_fact(esp_kernel, package_root=output) if esp_kernel else {"present": False},
             "firmware": file_fact(firmware_target, package_root=output) if firmware_target else {"present": False},
             "firmware_provenance": file_fact(firmware_provenance_target, package_root=output)
             if firmware_provenance_target else {"present": False},
@@ -463,12 +469,15 @@ def main() -> int:
     parser.add_argument("--device-validation", type=Path)
     parser.add_argument("--driver-bundle", type=Path,
                         help="optional local driver bundle manifest or directory")
+    parser.add_argument("--esp-kernel", type=Path,
+                        help="kernel.macho installed in the ESP; may be a probe-patched copy")
     args = parser.parse_args()
     manifest = build_package(args.esp, args.esp_image, args.kernel, args.out,
                              firmware=args.firmware, userdata=args.userdata,
                              darwin_root=args.darwin_root,
                              device_validation=args.device_validation,
-                             driver_bundle=args.driver_bundle)
+                             driver_bundle=args.driver_bundle,
+                             esp_kernel=args.esp_kernel)
     print(f"wrote guarded Polaris package: {args.out.resolve()}")
     print(f"flashable={manifest['flashable']}")
     for blocker in manifest["blockers"]:

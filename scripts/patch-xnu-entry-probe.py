@@ -132,6 +132,33 @@ _start:
   b 1b
 """
 
+# --panic-probe: `_panic` entry is replaced by a branch here, so any panic
+# turns into a visible reboot instead of a silent halt. Answers "did it panic
+# or did it hang?" for a run where the screen stays dark either way.
+PANIC_RESET = """.text
+.global _start
+_start:
+  mrs x1, cntpct_el0
+  ldr x2, ={ticks}
+  add x2, x1, x2
+1:
+  isb
+  mrs x1, cntpct_el0
+  cmp x1, x2
+  b.lo 1b
+  movz w0, #0x0009
+  movk w0, #0x8400, lsl #16
+  mov x1, xzr
+  mov x2, xzr
+  mov x3, xzr
+  smc #0
+2:
+  wfe
+  b 2b
+""" + ".ltorg\n"
+
+PANIC_FIRST_INSN = 0xD10083FF      # `sub sp, sp, #0x20`, the prologue of _panic
+
 
 def llvm_tool(name):
     """Locate an LLVM tool, trying the versioned Ubuntu names before giving up.
@@ -150,6 +177,37 @@ def llvm_tool(name):
     if os.path.exists(homebrew):
         return homebrew
     raise SystemExit(f'{name} not found: install LLVM (e.g. apt-get install llvm clang lld)')
+
+
+def section_text_load(elf):
+    """.text load address from ELF: GNU readelf (Linux/macOS) or llvm-readobj (Windows LLVM 23)."""
+    for tool, args in (('llvm-readelf', ['-S']), ('llvm-readobj', ['--sections'])):
+        path = shutil.which(tool)
+        if not path:
+            continue
+        proc = subprocess.run([path, *args, str(elf)], capture_output=True, text=True)
+        if proc.returncode:
+            continue
+        for line in proc.stdout.splitlines():
+            parts = line.replace('[', ' ').replace(']', ' ').split()
+            if len(parts) >= 4 and parts[1] == '.text':
+                try:
+                    return int(parts[3], 16)
+                except ValueError:
+                    pass
+        section = None
+        for line in proc.stdout.splitlines():
+            stripped = line.strip()
+            if stripped.startswith('Section {'):
+                section = None
+            elif stripped.startswith('Name:'):
+                section = stripped.split(':', 1)[1].split()[0]
+            elif stripped.startswith('Address:') and section == '.text':
+                try:
+                    return int(stripped.split(':', 1)[1].strip(), 16)
+                except ValueError:
+                    break
+    raise SystemExit('Cannot find where the linker put .text')
 
 
 def kernel_symbols(kernel):
@@ -232,13 +290,8 @@ def assemble_c(source, va, workdir, symbols):
     subprocess.run([lld, '-T', script, '-e', 'panic_screen', obj, '-o', elf], check=True)
     # Only .text: a plain binary dump would start at the ELF headers kept in front of it.
     subprocess.run([objcopy, '-O', 'binary', '-j', '.text', elf, binary], check=True)
-    readelf = llvm_tool('llvm-readelf')
-    load = None
-    for line in subprocess.run([readelf, '-S', elf], capture_output=True, text=True, check=True).stdout.splitlines():
-        parts = line.replace('[', ' ').replace(']', ' ').split()
-        if len(parts) >= 4 and parts[1] == '.text':
-            load = int(parts[3], 16)
-    if load is None or load < va:
+    load = section_text_load(elf)
+    if load < va:
         raise SystemExit('Cannot find where the linker put .text')
     entry = None
     for line in subprocess.run([nm, elf], capture_output=True, text=True, check=True).stdout.splitlines():
@@ -395,6 +448,8 @@ def main():
     parser.add_argument('--reset-before', action='store_true', help='reset at the call site before invoking SYMBOL (requires --reset-after)')
     parser.add_argument('--panic-screen', action='store_true', help='draw panic() messages on the screen')
     parser.add_argument('--no-reset', action='store_true', help='no reset probe at all')
+    parser.add_argument('--panic-probe', action='store_true', help='reboot instead of panicking: any panic becomes a visible reboot')
+    parser.add_argument('--reset-at', metavar='VA', type=lambda s: int(s, 0), help='reset N s after execution reaches this absolute address (VA, e.g. 0xFFFFFFF007893730)')
     parser.add_argument('--occurrence', type=int, default=1, help='which call to SYMBOL (1 = first)')
     parser.add_argument('--in', dest='function', default='_arm_init', help='function that makes the call (default _arm_init)')
     args = parser.parse_args()
@@ -424,8 +479,18 @@ def main():
     # (site, cave stage, symbols the cave is linked with)
     sites = [(ENTRY_VA, 1, {'target': START_FIRST_CPU}),
              (MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
-    if args.no_reset:
+    if args.panic_probe:
+        if word(PANIC_VA) != PANIC_FIRST_INSN:
+            raise SystemExit(f'_panic holds {word(PANIC_VA):#010x}, expected {PANIC_FIRST_INSN:#010x}: not the kernel these probes are for')
+        sites.append((PANIC_VA, 4, {}))
+        description = f'panic probe: any panic() becomes a reboot after {args.reset_delay} s'
+    elif args.no_reset:
         description = 'no reset probe'
+    elif args.reset_at is not None:
+        if word(args.reset_at) in (0, 0xFFFFFFFF):
+            raise SystemExit(f'{args.reset_at:#x} holds {word(args.reset_at):#010x}: not an instruction worth probing')
+        sites.append((args.reset_at, 4, {}))
+        description = f'stage 4 reset {args.reset_delay} s after reaching {args.reset_at:#x} (instruction {word(args.reset_at):#010x} replaced by a branch)'
     elif args.reset_after:
         symbols = kernel_symbols(args.kernel)
         call_va, callee = find_call(data, symbols, args.function, args.reset_after, args.occurrence)
@@ -437,7 +502,12 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         for site, stage, symbols in sites:
-            source = RESET_BEFORE if (stage == 4 and args.reset_before) else SOURCES[stage].format(ticks=TIMEBASE * args.reset_delay)
+            if stage == 4 and (args.panic_probe or args.reset_at is not None):
+                source = PANIC_RESET.format(ticks=TIMEBASE * args.reset_delay)
+            elif stage == 4 and args.reset_before:
+                source = RESET_BEFORE
+            else:
+                source = SOURCES[stage].format(ticks=TIMEBASE * args.reset_delay)
             code = assemble(source, CAVES[stage], symbols, Path(tmp))
             if len(code) > CAVE_SIZE:
                 raise SystemExit(f'Stage {stage} code is too large')

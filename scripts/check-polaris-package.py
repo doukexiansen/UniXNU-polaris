@@ -135,9 +135,24 @@ def verify_manifest(root: Path) -> dict:
         if digest(safe_member(root, esp["path"])) != digest(safe_member(root, userdata["path"])):
             raise ValueError("split darwin root userdata does not match the ESP image")
     payload_kernel = root / "esp/EFI/UniXNU/Payloads/kernel.macho"
-    if payload_kernel.is_file() and inputs.get("kernel", {}).get("present"):
-        if digest(payload_kernel) != digest(safe_member(root, inputs["kernel"]["path"])):
-            raise ValueError("ESP kernel does not match the packaged kernel")
+    if payload_kernel.is_file():
+        esp_kernel = inputs.get("esp_kernel", {})
+        if esp_kernel.get("present"):
+            # The iOS stage installs a probe-patched kernel copy in the ESP
+            # while the package root kernel stays tied to its build report.
+            # The declared esp_kernel input is the authority for the payload.
+            relative = esp_kernel.get("path")
+            if not isinstance(relative, str):
+                raise ValueError("manifest input esp_kernel has no relative path")
+            if safe_member(root, relative).resolve() != payload_kernel.resolve():
+                raise ValueError("manifest esp_kernel does not point to the ESP payload kernel")
+            expected = esp_kernel.get("sha256")
+            if expected and digest(payload_kernel).lower() != str(expected).lower():
+                raise ValueError("ESP kernel does not match the declared esp_kernel hash")
+        elif inputs.get("kernel", {}).get("present"):
+            # Legacy platform packages ship one kernel in both roles.
+            if digest(payload_kernel) != digest(safe_member(root, inputs["kernel"]["path"])):
+                raise ValueError("ESP kernel does not match the packaged kernel")
     # Evidence-only packages must not claim device access or installer commands.
     if not manifest["flashable"]:
         access = manifest.get("device_access", {})
