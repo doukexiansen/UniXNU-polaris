@@ -52,10 +52,10 @@ panic_screen = true
 # Keep the real hardware backends separately gated until a phone run proves
 # their transport and recovery paths.
 kernel_args = ["-v", "serial=0", "debug=0x14e", "kt_fixed_zones=120", "cpus=1", "armcpu-self-ipi=1", "rd=md0",
-  # Storage stage milestone 1 (docs/porting/ufs.md#completion-criteria,
-  # "Host access"): read the controller registers and clock/link state only.
-  # CONFIG_XNU_NATIVE_UFS keeps every controller access behind this argument.
-  "native-ufs-probe=1",
+  # Storage probing is requested per boot rather than by the committed default
+  # board: tests/test_ufs_source.py keeps this file free of the UFS probe
+  # argument so a plain build never touches the controller. The probe payload
+  # is assembled from a temporary board copy that adds the argument.
   "polaris-board-probe=1", "polaris-hw-probe=1", "polaris-pmic-input=1",
   "polaris-runtime=1", "polaris-rmi4-touch=1", "polaris-transport-probe=1", "polaris-peripheral-probe=1", "polaris-nfc-probe=1", "polaris-camera-probe=1", "polaris-a630-probe=1",
   "polaris-display-probe=1"]
